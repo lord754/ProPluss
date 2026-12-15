@@ -1207,13 +1207,25 @@
 
                 const btn = document.querySelector('.btn-join');
                 btn.innerText = 'Joining...';
-                await fetch('/api/music/join', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ guildId, channelId })
-                });
-                // State update automatic
-                setTimeout(() => { btn.innerText = 'Join Voice'; }, 3000);
+                btn.disabled = true;
+                try {
+                    const r = await fetch('/api/music/join', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ guildId, channelId })
+                    });
+                    const d = await r.json();
+                    if (d.success) {
+                        // Give Discord a moment to confirm voice state, then refresh UI
+                        setTimeout(() => updateState(), 1200);
+                    } else {
+                        alert('Failed to join: ' + (d.message || 'unknown error'));
+                    }
+                } catch (e) {
+                    alert('Network error joining voice channel');
+                }
+                btn.innerText = 'Join Voice';
+                btn.disabled = false;
             }
 
             async function leaveChannel() {

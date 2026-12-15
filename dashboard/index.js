@@ -1813,6 +1813,15 @@ module.exports = (clientRef, clientsMap) => {
     });
 
     app.post('/api/music/join', async (req, res) => {
+        const { guildId, channelId } = req.body;
+        try {
+            const payload = { op: 4, d: { guild_id: guildId, channel_id: channelId, self_mute: false, self_deaf: false } };
+            if (client.ws && client.ws.shards) client.ws.shards.get(0).send(payload);
+            else client.ws.broadcast(payload);
+            res.json({ success: true });
+        } catch (e) { console.error(e); res.json({ success: false, message: e.message }); }
+    });
+
     // ── Voice Recorder API ────────────────────────────────────────────────────
     const recordCommand = require('../commands/record');
     const recordingsDir = path.join(__dirname, '..', 'data', 'recordings');
@@ -1879,15 +1888,6 @@ module.exports = (clientRef, clientsMap) => {
         const filePath = path.join(recordingsDir, filename);
         if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'Not found' });
         res.download(filePath, filename);
-    });
-
-        const { guildId, channelId } = req.body;
-        try {
-            const payload = { op: 4, d: { guild_id: guildId, channel_id: channelId, self_mute: false, self_deaf: false } };
-            if (client.ws && client.ws.shards) client.ws.shards.get(0).send(payload);
-            else client.ws.broadcast(payload);
-            res.json({ success: true });
-        } catch (e) { console.error(e); res.json({ success: false }); }
     });
 
     app.post('/api/music/voice-state', async (req, res) => {
