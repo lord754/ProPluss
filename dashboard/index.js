@@ -167,7 +167,8 @@ module.exports = (clientRef, clientsMap) => {
     app.use((req, res, next) => {
         if (req.path === '/login' || req.path === '/api/login' || req.path === '/api/bot-ready'
             || req.path === '/accounts' || req.path === '/api/accounts/add'
-            || req.path === '/commands/updater' || req.path.startsWith('/api/updater')
+            || req.path === '/api/accounts/list' || req.path === '/api/accounts/switch'
+            || req.path === '/api/accounts/delete'
             || req.path.startsWith('/css') || req.path.startsWith('/js') || req.path.startsWith('/images') || req.path.startsWith('/favicon') || req.path.startsWith('/rpcassets')) {
             return next();
         }
@@ -198,12 +199,11 @@ module.exports = (clientRef, clientsMap) => {
         const allowed = [
             '/accounts', '/api/accounts/add', '/api/accounts/list',
             '/api/accounts/delete', '/logout',
-            '/commands/updater', '/login', '/api/login'
+            '/login', '/api/login'
         ];
         const isAllowed = allowed.includes(req.path) ||
             req.path.startsWith('/css') || req.path.startsWith('/js') ||
-            req.path.startsWith('/images') || req.path.startsWith('/favicon') ||
-            req.path.startsWith('/api/updater');
+            req.path.startsWith('/images') || req.path.startsWith('/favicon');
         if (isAllowed) return next();
         const { accounts } = accountManager.getAccounts();
         if (accounts.length === 0) return res.redirect('/accounts');
@@ -438,76 +438,6 @@ module.exports = (clientRef, clientsMap) => {
             user: client.user,
             page: 'commands'
         });
-    });
-
-    app.get('/commands/updater', (req, res) => {
-        res.render('cmd_updater', { user: client.user || null, page: 'commands' });
-    });
-
-    // Updater API — all public (accessible before login)
-    const updater = require('../updater');
-    let updaterLogs = [];
-
-    app.get('/api/updater/check', async (req, res) => {
-        try { res.json(await updater.checkForUpdates()); }
-        catch(e) { res.json({ error: e.message, updates: [], hasUpdate: false }); }
-    });
-
-    app.get('/api/updater/logs', (req, res) => res.json({ logs: updaterLogs }));
-
-    // Dot status — lightweight, no GitHub API call, reads local state only
-    app.get('/api/updater/dot-status', (req, res) => {
-        try {
-            const state = updater.loadState();
-            const dotStatus = updater.getDotStatus();
-            res.json({
-                dotStatus,
-                installedVersion: updater.CURRENT_VERSION,
-                installedChannel: updater.CURRENT_CHANNEL,
-                lastSha: state.lastSha,
-                lastCheckTime: state.lastCheckTime,
-                lastUpdateFailed: !!state.lastUpdateFailed,
-            });
-        } catch(e) { res.json({ dotStatus: 'yellow', error: e.message }); }
-    });
-
-    app.post('/api/updater/apply', async (req, res) => {
-        const { sha } = req.body;
-        if (!sha) return res.json({ success: false, error: 'No SHA provided' });
-        updaterLogs = [];
-        try {
-            const result = await updater.applyUpdate(sha, updaterLogs);
-            res.json({ success: true, ...result });
-        } catch(e) { updaterLogs.push('Fatal: ' + e.message); res.json({ success: false, error: e.message }); }
-    });
-
-    app.post('/api/updater/revert', async (req, res) => {
-        updaterLogs = [];
-        try {
-            const result = await updater.revertUpdate(updaterLogs);
-            res.json({ success: true, ...result });
-        } catch(e) { updaterLogs.push('Fatal: ' + e.message); res.json({ success: false, error: e.message }); }
-    });
-
-    app.post('/api/updater/dismiss', (req, res) => {
-        const { sha } = req.body;
-        if (!sha) return res.json({ success: false });
-        updater.dismissUpdate(sha);
-        res.json({ success: true });
-    });
-
-    app.post('/api/updater/undismiss', (req, res) => {
-        const { sha } = req.body;
-        if (!sha) return res.json({ success: false });
-        updater.undismissUpdate(sha);
-        res.json({ success: true });
-    });
-
-    app.post('/api/updater/delete', (req, res) => {
-        const { sha } = req.body;
-        if (!sha) return res.json({ success: false });
-        updater.deleteUpdate(sha);
-        res.json({ success: true });
     });
 
     app.get('/commands/rpc', (req, res) => {
@@ -1136,6 +1066,84 @@ module.exports = (clientRef, clientsMap) => {
     });
 
     // --- ACCOUNTS Routes ---
+    // ── Join Server & Guild List ──────────────────────────────────────────────
+    app.get('/api/guilds', (req, res) => {
+        const guilds = client.guilds.cache.map(g => ({
+            id: g.id,
+            name: g.name,
+            icon: g.iconURL({ format: 'png', size: 64 })
+        }));
+        guilds.sort((a, b) => a.name.localeCompare(b.name));
+        res.json({ guilds });
+    });
+
+    app.post('/api/join-server', async (req, res) => {
+        const { invite, serverId } = req.body;
+        const token = client.token;
+        if (!token) return res.json({ success: false, message: 'Bot not connected' });
+
+        // Helper: join via invite code
+        const joinInvite = async (code) => {
+            const r = await fetch(`https://discord.com/api/v9/invites/${code}`, {
+                method: 'POST',
+                headers: {
+                    Authorization: token,
+                    'Content-Type': 'application/json',
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/122.0.0.0 Safari/537.36'
+                },
+                body: JSON.stringify({})
+            });
+            return r;
+        };
+
+        try {
+            if (invite) {
+                // Extract code from full URL or bare code
+                const code = invite.replace(/https?:\/\/discord(?:app)?\.(?:gg|com\/invite)\//, '').trim().replace(/\/.*$/, '');
+                if (!code) return res.json({ success: false, message: 'Invalid invite' });
+                const r = await joinInvite(code);
+                if (r.ok) {
+                    const d = await r.json();
+                    return res.json({ success: true, message: `✓ Joined ${d.guild?.name || 'server'}` });
+                }
+                const err = await r.json().catch(() => ({}));
+                return res.json({ success: false, message: err.message || `Error ${r.status}` });
+            }
+
+            if (serverId) {
+                // Try to resolve a vanity/invite for the server ID via Discord API
+                const lookup = await fetch(`https://discord.com/api/v9/guilds/${serverId}/vanity-url`, {
+                    headers: {
+                        Authorization: token,
+                        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/122.0.0.0 Safari/537.36'
+                    }
+                });
+                if (lookup.ok) {
+                    const v = await lookup.json();
+                    if (v.code) {
+                        const r2 = await joinInvite(v.code);
+                        if (r2.ok) return res.json({ success: true, message: '✓ Joined via vanity invite' });
+                    }
+                }
+                // Try resolving a public invite via the guild widget
+                const widget = await fetch(`https://discord.com/api/v9/guilds/${serverId}/widget.json`);
+                if (widget.ok) {
+                    const w = await widget.json();
+                    if (w.instant_invite) {
+                        const code2 = w.instant_invite.replace(/.*\//, '');
+                        const r3 = await joinInvite(code2);
+                        if (r3.ok) return res.json({ success: true, message: '✓ Joined via widget invite' });
+                    }
+                }
+                return res.json({ success: false, message: 'No public invite found for that server ID. Use a direct invite link instead.' });
+            }
+
+            res.json({ success: false, message: 'Provide an invite link or server ID' });
+        } catch (e) {
+            res.json({ success: false, message: e.message });
+        }
+    });
+
     // (accountManager already required above for no-token guard)
 
     app.get('/accounts', (req, res) => {

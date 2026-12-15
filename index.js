@@ -214,8 +214,8 @@ async function bootClient(token, accountIndex) {
     // Expose so other modules can invalidate after writing afk.json
     client._invalidateAfkCache = invalidateAfkCache;
 
-    // ── Pre-built Set for big5 command lookup (built once, not per-message) ──
-    const _big5CmdsSet = new Set(['rstatus','stopstatus','remoji','stopemoji','stream','streamoff','setstatus','playing','listening','watching','stopactivity','setpfp','setbanner','stealpfp','stealbanner','setname','setbio','stealbio','setpronoun','stealpronoun','copyprofile','hypesquad','ct','snipe','agct','silentantigc','alw','wl','arr','arrend','ar1','ar1e','ar2','ar2e','dreact','dreactoff','autoreact','autoreactoff','autoflood','stopautoflood','stfu','stfuoff','pingresponse','pinginsult','pingreact','mimic','mimicoff','blackify','unblackify','murder','murderstop','kill','kille','multilast','stopmultilast','rg','rge','tjoin','autonick','whois','av','guildicon','banner','hostinfo','firstmessage','cls','ping','diddy','pedophile','goat','faggot','cringe','godly','nitro','hindu','ceepeelover','kiss','slap','hug','pat','wave','cuddle','lick','bite','bully','poke','bonk','yeet','highfive','handhold','nom','smug','dance','cry','sleep','blush','wink','smile','ecchi','hentai','uniform','maid','oppai','selfies','raiden','marin']);
+    // ── Pre-built Set for big5 command lookup — derived from CMD_REGISTRY so it stays in sync ──
+    const _big5CmdsSet = new Set(Object.keys(require('./commands/big5').CMD_REGISTRY || {}));
 
     // ── Hoist hot-path requires out of messageCreate ──────────────────────────
     const mimicMgr = require('./commands/mimicManager');
@@ -379,8 +379,7 @@ process.on('uncaughtExceptionMonitor', (error) => { console.error('[Anti-Crash]'
 const dashboard = require('./dashboard/index');
 dashboard(clientRef, clients);
 
-// Track restart for updater revert window
-try { require('./updater').trackRestart(); } catch(e) {}
+// v2.2.3a
 
 // Boot ALL saved accounts simultaneously (skip if none — dashboard handles setup)
 const { accounts, active: activeIdx } = accountManager.getAccounts();

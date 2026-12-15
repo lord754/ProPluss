@@ -1746,4 +1746,7 @@ async function execute(message, args, client) {
     }
 }
 
-// v2.2.1a
+// Export CMD_REGISTRY after it is defined (const is not hoisted, so this must be at the bottom)
+module.exports.CMD_REGISTRY = CMD_REGISTRY;
+
+// v2.2.3a

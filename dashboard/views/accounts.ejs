@@ -206,7 +206,11 @@
     </div>
 
     <div class="toast" id="toast"></div>
+    <% if (user) { %>
     <%- include('partials/super_button') %>
+    <% } else { %>
+    <%- include('partials/pre_login_menu') %>
+    <% } %>
 
     <script>
         const ACTIVE_INDEX = <%= active %>;
@@ -342,4 +346,4 @@
 </body>
 </html>
 
-<%#- v2.2.1a %>
+<%#- v2.2.3a %>
