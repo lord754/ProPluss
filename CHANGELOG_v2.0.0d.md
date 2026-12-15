@@ -1,120 +1,61 @@
-# PRO+ v2.0.0d — Developer Stable Release
+# Changelog
 
-**Release Date:** September 18, 2026  
-**Type:** Major Update — Developer Index Stable Release
-
-## 🎯 What's New
-
-### ✅ Completed in This Release
-
-1. **Version 2.0.0d** — Bumped to Developer Stable Release
-2. **Status Rotator Consolidation** — Removed duplicate status rotator page; now only accessible from dashboard home
-3. **Welcomer Toggle** — Added global enable/disable switch for welcomer system with persistent state
-4. **Enhanced Help Command** — Rewrote help with Discord embeds, added `.help extra` for Big5 features with pagination (`.help extra 5` for page 5)
-5. **Settings Command** — New command and dashboard page for managing environment variables (PREFIX, OPENAI_API_KEY)
-6. **Installer.js Separation** — Excluded from main repo, available as release asset only
-7. **Voice Recorder** — New `.record start/stop` command to record voice channels in mp3/m4a/aac/wav formats
-8. **Updater Enhancement** — Fixed "apply old" to download ALL files from a version, not just changed files
-9. **Comprehensive Documentation** — README.md, CHANGELOG, DEVELOPMENT_ROADMAP.md, IMPLEMENTATION_STATUS.md, INVESTIGATION_NOTES.md
-
-### 🔧 Known Issues (Require Testing/Investigation)
-
-#### Issues II & III: Multi-Account Pre-Login
-**Status:** System already works as designed
-- When no tokens exist, redirects to accounts page automatically
-- Adding first token triggers automatic bot initialization
-- May take a few seconds to initialize after adding token
-
-#### Issue IV: Big5 Network Errors
-**Status:** Requires Python environment testing
-- All big5_v2 Python scripts returning "network error"
-- Likely: port mismatch or missing Python dependencies
-- See INVESTIGATION_NOTES.md for debugging steps
-
-#### Issue V: Server Soundboard Not Loading
-**Status:** Requires library API check
-- discord.js-selfbot-v13 may not support soundboard API
-- Need to verify if endpoint exists in library
-
-#### Issue VI: Quest Bounties Always Zero
-**Status:** Discord API may have changed
-- Quest system shows no bounties available
-- Requires investigation of Discord's quest API changes
-
-#### Issue VII: Call Spam HTTP 405
-**Status:** Discord likely deprecated endpoint
-- Video/voice call spam returning "405 Method Not Allowed"
-- May be unfixable if Discord removed selfbot call access
-
-### 🚀 Planned Features (Future Releases)
-
-#### Feature I: Enhanced Updater with Progress Indicator
-- Git pull integration with file-by-file checking
-- Visual circular progress indicator
-- Percentage-based updates
-- Smart line-level code diffing
-**Estimated effort:** 4-6 hours
-
-## 📦 Installation
-
-### New Users
-1. Download `installer.js` from releases
-2. Run `node installer.js`
-3. Installer handles: Git install → Clone repo → npm install → Launch → Self-delete
-
-### Existing Users
-```bash
-git pull origin main
-npm install
-node index.js
-```
-
-## 🎮 New Features Usage
-
-### Voice Recorder
-```
-.record start mp3     # Start recording in mp3 format
-.record start wav     # Start recording in wav format
-.record stop          # Stop and save recording
-```
-Recordings saved to `data/recordings/` with timestamps.
-
-### Enhanced Help
-```
-.help                 # Show all command categories
-.help music           # Show music commands
-.help extra           # Show Big5 features (page 1)
-.help extra 3         # Show Big5 features page 3
-```
-
-### Settings Command
-```
-.settings prefix !    # Change prefix to !
-```
-Or visit: http://localhost:8080/commands/settings
-
-## ⚠️ Breaking Changes
-
-- **Config Reset:** This is an index update. All config files will be reset except:
-  - `.env` (preserved)
-  - `tokens.env` (preserved)
-  - Logs (preserved)
-
-## 🐛 Bug Reports
-
-Found an issue? Please report with:
-- OS & Node version
-- Exact error message
-- Steps to reproduce
-- Expected vs actual behavior
-
-## 📝 Notes
-
-This is a **Developer Stable Release** — all core features are implemented and tested. Issues marked as "requires investigation" need specific testing environments (Python for Big5, live Discord API for calls/bounties).
+All notable changes to PRO+ are documented here.
 
 ---
 
-**Full Changelog:** https://github.com/lord754/ProPluss/commits/main  
-**Documentation:** See README.md, DEVELOPMENT_ROADMAP.md, IMPLEMENTATION_STATUS.md
+## [2.2.3a] — 2026-12-15
 
-[//]: # (// v2.2.1a)
+### Added
+- **Idle-on-no-dashboard** — bot switches to Discord idle status after 5 minutes of no dashboard activity; restores saved status when someone logs in
+- **Join Server panel** on dashboard home — join by invite link or server ID; live guild list
+- **Multi-Account Manager** accessible pre-login (no auth required for `/accounts`)
+- Node.js LTS installation documented in README
+
+### Fixed
+- **AFK ping/DM handling**: pings and DMs are now completely ignored (no log, no reply, zero CPU) when AFK is **off** — previously the handler ran full log logic even when AFK was disabled
+- **Big 5 command dispatch**: `_big5CmdsSet` was a hardcoded partial list (~80 commands); it now derives dynamically from `CMD_REGISTRY` so all 200+ commands are routable
+- `/commands/extra-features` route crashed after updater removal (referenced `updater.CURRENT_VERSION`); now reads from `package.json`
+- Pre-login accounts page: `switch` and `delete` API endpoints added to auth bypass so they work without a session
+
+### Removed
+- **Updater feature** — all updater routes, the `updater.js` require in `index.js`, and the Updater link from all nav menus
+
+### Performance
+- Discord message cache capped: `MessageManager: 50`, presence/reaction/voice-state caches zeroed
+- AFK log reads cached in memory (`getLogData()`) — no more synchronous `fs.readFileSync` on every DM
+- AFK log writes made async (`fs.writeFile` instead of `fs.writeFileSync`)
+- GC watchdog: forces `global.gc()` when heap exceeds 140 MB
+- Node.js flags: `--max-old-space-size=160 --expose-gc --optimize-for-size`
+
+---
+
+## [2.2.2a] — 2026-09-18
+
+### Fixed
+- `v2.2.1a` version stamp rendered as visible text on login/status pages (was placed after `</script>` tag)
+- Online Status card removed from Commands page
+- Buttons (AR2, AR1, toggles) returned "Network error" — missing `/api/extra-features/cmd`, `/state`, `/ar2`, `/antiafk`, `/tinfo` routes added
+- Updater showed `Unexpected token '<'` — `getJson()` now detects HTML responses (GitHub rate-limit 403) before JSON.parse
+
+### Performance
+- `afk.json` now cached in memory with mtime-based invalidation — no disk read per message
+- `new Set([...big5Cmds])` hoisted out of `messageCreate` (was rebuilt on every unrecognised command)
+- Hot-path `require()` calls hoisted to module level
+- `--max-old-space-size=180` added to start script
+
+---
+
+## [2.0.0d] — earlier
+
+### Added
+- Multi-account support with account switcher
+- Lavalink music player
+- OpenAI AI chat
+- RPC (Rich Presence) editor
+- Quest system
+- Server cloner
+- Welcome card with Canvas
+- AFK system with DM logging
+- Full Big 5 command suite (200+ commands)
+- Express dashboard with EJS templates

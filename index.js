@@ -324,26 +324,30 @@ async function bootClient(token, accountIndex) {
 
             const mentionsMe = message.mentions.users.has(client.user.id);
             const isDm = message.channel.type === 'DM';
+
+            // ── Only process pings/DMs when AFK is ON ────────────────────────
+            // When the bot is active (AFK off), skip all mention/DM handling
+            // to save CPU — no log writes, no AFK replies.
             if ((mentionsMe || isDm) && message.author.id !== client.user.id) {
                 const afkData = getAfkData();
-                if (afkData.logsEnabled) {
-                    let logs = getLogData();
-                    let c = message.content
-                        .replace(/<@!?(\d+)>/g, (m, id) => { const u = client.users.cache.get(id); return u ? `@${u.username}` : m; })
-                        .replace(/<@&(\d+)>/g, (m, id) => { const r = message.guild?.roles.cache.get(id); return r ? `@${r.name}` : m; })
-                        .replace(/<#(\d+)>/g, (m, id) => { const ch = client.channels.cache.get(id); return ch ? `#${ch.name}` : m; })
-                        .replace(/<a?:(\w+):(\d+)>/g, ':$1:');
-                    logs.unshift({ id: Date.now().toString(), user: message.author.tag, userId: message.author.id, channel: isDm ? 'DM' : message.channel.name || 'Unknown', guild: message.guild?.name || 'Direct Message', content: c, time: new Date().toLocaleString(), link: message.url });
-                    if (logs.length > 50) logs.length = 50;
-                    // Write async — never block the event loop
-                    fs.writeFile(logPath, JSON.stringify(logs, null, 2), () => {});
-                }
                 if (afkData.isOn) {
+                    if (afkData.logsEnabled) {
+                        let logs = getLogData();
+                        let c = message.content
+                            .replace(/<@!?(\d+)>/g, (m, id) => { const u = client.users.cache.get(id); return u ? `@${u.username}` : m; })
+                            .replace(/<@&(\d+)>/g, (m, id) => { const r = message.guild?.roles.cache.get(id); return r ? `@${r.name}` : m; })
+                            .replace(/<#(\d+)>/g, (m, id) => { const ch = client.channels.cache.get(id); return ch ? `#${ch.name}` : m; })
+                            .replace(/<a?:(\w+):(\d+)>/g, ':$1:');
+                        logs.unshift({ id: Date.now().toString(), user: message.author.tag, userId: message.author.id, channel: isDm ? 'DM' : message.channel.name || 'Unknown', guild: message.guild?.name || 'Direct Message', content: c, time: new Date().toLocaleString(), link: message.url });
+                        if (logs.length > 50) logs.length = 50;
+                        fs.writeFile(logPath, JSON.stringify(logs, null, 2), () => {});
+                    }
                     const now = Date.now(), last = afkCooldowns.get(message.author.id) || 0, start = afkData.startTime || 0;
                     if (now - last >= 5 * 60 * 1000 || last < start) {
                         try { await message.reply(afkData.reason || "I'm currently AFK."); afkCooldowns.set(message.author.id, now); } catch (e) {}
                     }
                 }
+                // AFK is off — silently ignore pings/DMs, no log, no reply
             }
 
             if (isAllowedUser(message.author.id)) {

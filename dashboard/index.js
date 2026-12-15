@@ -191,6 +191,47 @@ module.exports = (clientRef, clientsMap) => {
     });
     // --- LOGIN SYSTEM END ---
 
+    // ── Idle-on-no-dashboard presence manager ────────────────────────────────
+    // Sets the bot to idle after 5 min of no authenticated dashboard activity.
+    // Restores the saved status as soon as someone hits any authenticated page.
+    let _lastDashActivity = Date.now();
+    let _dashIdleMode = false;
+    const IDLE_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
+
+    // Stamp activity on every authenticated request
+    app.use((req, res, next) => {
+        if (req.cookies[_SESSION_COOKIE] === _SESSION_VALUE && _activeSession) {
+            const wasIdle = _dashIdleMode;
+            _lastDashActivity = Date.now();
+            if (wasIdle) {
+                // Someone just came back — restore saved status
+                _dashIdleMode = false;
+                try {
+                    const statusMgr = require('../commands/statusManager');
+                    const saved = statusMgr.loadData();
+                    getClient().user?.setPresence({
+                        status: saved.status || 'online',
+                        activities: getClient().user?.presence?.activities || []
+                    }).catch(() => {});
+                } catch (e) {}
+            }
+        }
+        next();
+    });
+
+    // Check every 60s whether to flip to idle
+    setInterval(() => {
+        if (_dashIdleMode) return; // already idle
+        if (Date.now() - _lastDashActivity < IDLE_TIMEOUT_MS) return;
+        _dashIdleMode = true;
+        try {
+            getClient().user?.setPresence({
+                status: 'idle',
+                activities: getClient().user?.presence?.activities || []
+            }).catch(() => {});
+        } catch (e) {}
+    }, 60_000);
+
     // --- NO TOKEN GUARD ---
     // Only runs after auth — so user must be logged in first.
     // If no accounts exist, redirect to /accounts to add one.
@@ -448,7 +489,7 @@ module.exports = (clientRef, clientsMap) => {
 
     app.get('/commands/extra-features', (req, res) => {
         if (!client.user) return res.send(LOADING_PAGE('Extra Features'));
-        res.render('cmd_extra_features', { user: client.user, page: 'commands', botVersion: updater.CURRENT_VERSION });
+        res.render('cmd_extra_features', { user: client.user, page: 'commands', botVersion: require('../package.json').version });
     });
 
     app.get('/commands/settings', (req, res) => {
