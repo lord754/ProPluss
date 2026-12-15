@@ -2,9 +2,21 @@ require('dotenv').config();
 require('dotenv').config({ path: require('path').join(__dirname, 'tokens.env'), override: false });
 require('./logger').initLogger();
 const accountManager = require('./accountManager');
-const { Client } = require('discord.js-selfbot-v13');
+const { Client, Options } = require('discord.js-selfbot-v13');
 const fs = require('fs');
 const path = require('path');
+
+// ── Memory watchdog: force GC when heap exceeds 140 MB ───────────────────────
+// Runs every 60s. Requires --expose-gc (added to start script below).
+// If V8 GC is not exposed (old Node), falls back silently.
+if (global.gc) {
+    setInterval(() => {
+        const used = process.memoryUsage().heapUsed / 1024 / 1024;
+        if (used > 140) {
+            global.gc();
+        }
+    }, 60_000);
+}
 
 // All running clients keyed by account index
 const clients = new Map();
@@ -43,7 +55,24 @@ async function bootClient(token, accountIndex) {
         if (key !== 'constructor') isolatedQueue[key] = Queue[key].bind(isolatedQueue);
     }
 
-    const client = new Client({ checkUpdate: false });
+    const _cacheOpts = Options?.cacheWithLimits ? Options.cacheWithLimits({
+        MessageManager:     { maxSize: 50 },
+        UserManager:        { maxSize: 200 },
+        GuildMemberManager: { maxSize: 100 },
+        PresenceManager:    { maxSize: 0 },
+        VoiceStateManager:  { maxSize: 0 },
+        ReactionManager:    { maxSize: 0 },
+        ReactionUserManager:{ maxSize: 0 },
+    }) : undefined;
+
+    const client = new Client({
+        checkUpdate: false,
+        // Cap message cache: keep only last 50 messages per channel, sweep after 2 min
+        // This is the single biggest memory saver — unlimited cache is the main leak
+        ..._cacheOpts ? { makeCache: _cacheOpts } : {},
+        messageCacheLifetime: 120,
+        messageSweepInterval: 60,
+    });
     client.ttsMap = new Map();
     client.accountIndex = accountIndex;
 
@@ -198,6 +227,15 @@ async function bootClient(token, accountIndex) {
     // ── In-memory AFK cache (avoid disk read on every message) ───────────────
     const afkPath = path.join(__dirname, 'data', 'afk.json');
     const logPath = path.join(__dirname, 'data', 'afklog.json');
+
+    // In-memory log cache — avoids sync read on every DM/mention
+    let _logCache = null;
+    function getLogData() {
+        if (_logCache !== null) return _logCache;
+        try { _logCache = fs.existsSync(logPath) ? JSON.parse(fs.readFileSync(logPath, 'utf8')) : []; } catch { _logCache = []; }
+        return _logCache;
+    }
+    function invalidateLogCache() { _logCache = null; }
     let _afkCache = null;
     let _afkCacheMtime = 0;
     function getAfkData() {
@@ -213,6 +251,7 @@ async function bootClient(token, accountIndex) {
     function invalidateAfkCache() { _afkCache = null; _afkCacheMtime = 0; }
     // Expose so other modules can invalidate after writing afk.json
     client._invalidateAfkCache = invalidateAfkCache;
+    client._invalidateLogCache = invalidateLogCache;
 
     // ── Pre-built Set for big5 command lookup — derived from CMD_REGISTRY so it stays in sync ──
     const _big5CmdsSet = new Set(Object.keys(require('./commands/big5').CMD_REGISTRY || {}));
@@ -288,15 +327,16 @@ async function bootClient(token, accountIndex) {
             if ((mentionsMe || isDm) && message.author.id !== client.user.id) {
                 const afkData = getAfkData();
                 if (afkData.logsEnabled) {
-                    let logs = fs.existsSync(logPath) ? JSON.parse(fs.readFileSync(logPath, 'utf8')) : [];
+                    let logs = getLogData();
                     let c = message.content
                         .replace(/<@!?(\d+)>/g, (m, id) => { const u = client.users.cache.get(id); return u ? `@${u.username}` : m; })
                         .replace(/<@&(\d+)>/g, (m, id) => { const r = message.guild?.roles.cache.get(id); return r ? `@${r.name}` : m; })
                         .replace(/<#(\d+)>/g, (m, id) => { const ch = client.channels.cache.get(id); return ch ? `#${ch.name}` : m; })
                         .replace(/<a?:(\w+):(\d+)>/g, ':$1:');
                     logs.unshift({ id: Date.now().toString(), user: message.author.tag, userId: message.author.id, channel: isDm ? 'DM' : message.channel.name || 'Unknown', guild: message.guild?.name || 'Direct Message', content: c, time: new Date().toLocaleString(), link: message.url });
-                    if (logs.length > 50) logs = logs.slice(0, 50);
-                    fs.writeFileSync(logPath, JSON.stringify(logs, null, 2));
+                    if (logs.length > 50) logs.length = 50;
+                    // Write async — never block the event loop
+                    fs.writeFile(logPath, JSON.stringify(logs, null, 2), () => {});
                 }
                 if (afkData.isOn) {
                     const now = Date.now(), last = afkCooldowns.get(message.author.id) || 0, start = afkData.startTime || 0;

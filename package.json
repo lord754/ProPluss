@@ -4,7 +4,7 @@
   "description": "PRO+ Advanced Discord Selfbot — v2.2.2a Alpha",
   "main": "index.js",
   "scripts": {
-    "start": "node --max-old-space-size=180 index.js"
+    "start": "node --max-old-space-size=160 --expose-gc --optimize-for-size index.js"
   },
   "keywords": [
     "discord",
